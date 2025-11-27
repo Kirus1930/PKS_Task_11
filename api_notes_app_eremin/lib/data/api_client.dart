@@ -8,7 +8,7 @@ class ApiClient {
   factory ApiClient() {
     final dio = Dio(
       BaseOptions(
-        baseUrl: 'https://692887f0b35b4ffc5016075b.mockapi.io/:endpoint',
+        baseUrl: 'https://692887f0b35b4ffc5016075b.mockapi.io/api/v1',
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 10),
         headers: {'Content-Type': 'application/json'},

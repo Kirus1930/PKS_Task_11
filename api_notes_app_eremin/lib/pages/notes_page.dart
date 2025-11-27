@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../data/notes_repository.dart';
 import '../data/api_client.dart';
 import '../models/note.dart';
-import '../models/note_details_page.dart';
+import 'note_details_page.dart';
 
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key});

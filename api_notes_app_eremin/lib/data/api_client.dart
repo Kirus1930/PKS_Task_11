@@ -15,7 +15,7 @@ class ApiClient {
       ),
     );
 
-    // Добавляем логирование для отладки
+    // Логирование для отладки
     dio.interceptors.add(LogInterceptor(requestBody: true, responseBody: true));
 
     return ApiClient._(dio);

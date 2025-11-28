@@ -9,55 +9,56 @@ class NotesRepository {
 
   Future<List<Note>> list({int page = 1, int limit = 20}) async {
     try {
-      final response = await _client.dio.get(
+      final resp = await _client.dio.get(
         '/notes',
         queryParameters: {'page': page, 'limit': limit},
       );
-      final data = response.data as List<dynamic>;
-      return data
-          .map((json) => Note.fromJson(json as Map<String, dynamic>))
-          .toList();
-    } on DioException catch (e) {
-      // Преобразование ошибки Dio в исключение
-      throw Exception('Ошибка загрузки списка: ${e.message}');
+
+      final data = resp.data as List<dynamic>;
+      return data.map((e) => Note.fromJson(e as Map<String, dynamic>)).toList();
+    } catch (e) {
+      throw Exception('Failed to load notes: $e');
     }
   }
 
   Future<Note> get(String id) async {
     try {
-      final response = await _client.dio.get('/notes/$id');
-      return Note.fromJson(response.data as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw Exception('Ошибка загрузки записи: ${e.message}');
+      final resp = await _client.dio.get('/notes/$id');
+      return Note.fromJson(resp.data as Map<String, dynamic>);
+    } catch (e) {
+      throw Exception('Failed to load note: $e');
     }
   }
 
-  Future<Note> create(Note note) async {
+  Future<Note> create(String title, String body) async {
     try {
-      final response = await _client.dio.post('/notes', data: note.toJson());
-      return Note.fromJson(response.data as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw Exception('Ошибка создания записи: ${e.message}');
-    }
-  }
-
-  Future<Note> update(Note note) async {
-    try {
-      final response = await _client.dio.put(
-        '/notes/${note.id}',
-        data: note.toJsonForUpdate(), // Только поля для обновления
+      final resp = await _client.dio.post(
+        '/notes',
+        data: {'title': title, 'body': body},
       );
-      return Note.fromJson(response.data as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw Exception('Ошибка обновления записи: ${e.message}');
+      return Note.fromJson(resp.data as Map<String, dynamic>);
+    } catch (e) {
+      throw Exception('Failed to create note: $e');
+    }
+  }
+
+  Future<Note> update(String id, String title, String body) async {
+    try {
+      final resp = await _client.dio.put(
+        '/notes/$id',
+        data: {'title': title, 'body': body},
+      );
+      return Note.fromJson(resp.data as Map<String, dynamic>);
+    } catch (e) {
+      throw Exception('Failed to update note: $e');
     }
   }
 
   Future<void> delete(String id) async {
     try {
       await _client.dio.delete('/notes/$id');
-    } on DioException catch (e) {
-      throw Exception('Ошибка удаления записи: ${e.message}');
+    } catch (e) {
+      throw Exception('Failed to delete note: $e');
     }
   }
 }

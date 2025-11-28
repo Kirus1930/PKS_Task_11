@@ -7,20 +7,18 @@ class NotesRepository {
   final String _basePath;
 
   NotesRepository(this._client, {String basePath = 'notes'})
-    : _basePath = basePath;
+      : _basePath = basePath;
 
-  // Получение списка заметок с пагинацией
-  Future<List<Note>> list({
-    int page = 1,
-    int limit = 20,
-    String? search,
-  }) async {
+  Future<List<Note>> list(
+      {int page = 1, int limit = 20, String? search}) async {
     try {
-      final queryParameters = <String, dynamic>{'page': page, 'limit': limit};
+      final queryParameters = <String, dynamic>{
+        'page': page,
+        'limit': limit,
+      };
 
-      // Добавляем поиск, если указан
       if (search != null && search.isNotEmpty) {
-        queryParameters['title'] = search; // mockapi.io фильтрует по полю title
+        queryParameters['search'] = search;
       }
 
       final response = await _client.get(

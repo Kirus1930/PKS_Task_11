@@ -1095,7 +1095,7 @@ class _NoteDetailsPageState extends State<NoteDetailsPage> {
 
 ![](delete_3.png)
 
-![](delete_3.png)
+![](delete_4.png)
 
 ### **Выводы:**
 

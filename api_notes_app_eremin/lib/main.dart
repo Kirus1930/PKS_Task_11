@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'pages/notes_page.dart';
 
-void main() {
-  runApp(const ApiNotesApp());
-}
+void main() => runApp(const ApiNotesApp());
 
 class ApiNotesApp extends StatelessWidget {
   const ApiNotesApp({super.key});
@@ -11,13 +9,9 @@ class ApiNotesApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'API Notes Feed',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        useMaterial3: true,
-      ),
-      home: const NotesPage(),
-      debugShowCheckedModeBanner: false,
+      title: 'API Notes',
+      theme: ThemeData(useMaterial3: true),
+      home: NotesPage(),
     );
   }
 }

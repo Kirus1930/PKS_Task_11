@@ -41,7 +41,7 @@ class _NotesPageState extends State<NotesPage> {
 
   void _initializeRepository() {
     final client = ApiClient(
-      baseUrl: 'https://692940ca9d311cddf348b9a8.mockapi.io/notes',
+      baseUrl: 'https://692940ca9d311cddf348b9a8.mockapi.io',
     );
     _repo = NotesRepository(client);
   }

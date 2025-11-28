@@ -1085,6 +1085,8 @@ class _NoteDetailsPageState extends State<NoteDetailsPage> {
 
 ![](update_3.png)
 
+![](update_4.png)
+
 **3) Удаление заметки**
 
 ![](delete_1.png)

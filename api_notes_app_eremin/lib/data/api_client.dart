@@ -5,24 +5,18 @@ class ApiClient {
 
   ApiClient._(this.dio);
 
-  factory ApiClient() {
+  factory ApiClient({required String baseUrl}) {
     final dio = Dio(
       BaseOptions(
-        baseUrl: 'https://692887f0b35b4ffc5016075b.mockapi.io/api/v1',
+        baseUrl: baseUrl,
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 10),
         headers: {'Content-Type': 'application/json'},
       ),
     );
 
-    // Интерцептор для логирования
-    dio.interceptors.add(
-      LogInterceptor(
-        requestBody: true,
-        responseBody: true,
-        requestHeader: true,
-      ),
-    );
+    // Добавляем логирование для отладки
+    dio.interceptors.add(LogInterceptor(requestBody: true, responseBody: true));
 
     return ApiClient._(dio);
   }

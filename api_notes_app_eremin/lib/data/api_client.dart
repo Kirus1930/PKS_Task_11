@@ -22,7 +22,7 @@ class ApiClient {
       ),
     );
 
-    // Добавляем перехватчики для логирования и обработки ошибок
+    // Перехватчики для логирования и обработки ошибок
     dio.interceptors.add(
       LogInterceptor(
         request: true,

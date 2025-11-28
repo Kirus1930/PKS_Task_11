@@ -3,6 +3,12 @@ import '../data/api_client.dart';
 import '../data/notes_repository.dart';
 import '../models/note.dart';
 
+class NoteDetailsPage extends StatelessWidget {
+  final String id;  // Теперь String вместо int
+  final NotesRepository repo;
+
+  const NoteDetailsPage({super.key, required this.id, required this.repo});
+
 class NoteDetailsPage extends StatefulWidget {
   final String id;
 

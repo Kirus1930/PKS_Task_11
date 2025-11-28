@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import '../data/api_client.dart';
 import '../data/notes_repository.dart';
+import '../data/api_client.dart';
 import '../models/note.dart';
 import 'note_details_page.dart';
-import 'note_edit_page.dart';
 
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key});
@@ -13,120 +12,463 @@ class NotesPage extends StatefulWidget {
 }
 
 class _NotesPageState extends State<NotesPage> {
-  final NotesRepository _repository = NotesRepository(ApiClient());
-  final List<Note> _notes = [];
-  int _currentPage = 1;
-  bool _isLoading = false;
+  late final NotesRepository repo;
+  final List<Note> _items = [];
+  int _page = 1;
   bool _canLoadMore = true;
-  bool _isInitialLoading = true;
-  String? _errorMessage;
+  bool _loading = false;
+  bool _initialLoading = true;
+  String _errorMessage = '';
 
   @override
   void initState() {
     super.initState();
-    _loadNotes(reset: true);
+    // Инициализация репозитория с вашим URL от mockAPI
+    final client = ApiClient(
+      baseUrl: 'https://67890abcdef.mockapi.io/api/v1', // ЗАМЕНИТЕ НА ВАШ URL
+    );
+    repo = NotesRepository(client);
+    _loadInitialData();
   }
 
-  Future<void> _loadNotes({bool reset = false}) async {
-    if (_isLoading) return;
-
-    if (reset) {
-      _currentPage = 1;
-      _canLoadMore = true;
-      _errorMessage = null;
+  Future<void> _loadInitialData() async {
+    try {
+      setState(() {
+        _initialLoading = true;
+        _errorMessage = '';
+      });
+      await _refresh();
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Ошибка загрузки: $e';
+      });
+    } finally {
+      setState(() {
+        _initialLoading = false;
+      });
     }
+  }
 
-    if (!_canLoadMore) return;
-
+  Future<void> _refresh() async {
     setState(() {
-      _isLoading = true;
-      if (reset) {
-        _isInitialLoading = true;
-        _notes.clear();
-      }
+      _page = 1;
+      _canLoadMore = true;
+      _items.clear();
+      _errorMessage = '';
     });
+    await _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    if (!_canLoadMore || _loading) return;
+
+    setState(() => _loading = true);
 
     try {
-      final newNotes = await _repository.list(page: _currentPage, limit: 10);
+      final batch = await repo.list(page: _page, limit: 10);
+
       setState(() {
-        if (reset) {
-          _notes.clear();
-        }
-        _notes.addAll(newNotes);
+        _items.addAll(batch);
         _canLoadMore =
-            newNotes.length ==
-            10; // Если пришло меньше 10, значит страницы кончились
-        _currentPage++;
-        _errorMessage = null;
+            batch.length ==
+            10; // Если пришло меньше 10, значит это последняя страница
+        if (_canLoadMore) _page++;
+        _errorMessage = '';
       });
     } catch (e) {
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = 'Ошибка загрузки: $e';
       });
-      _showErrorSnackBar(_errorMessage!);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ошибка загрузки: $e'),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
     } finally {
-      setState(() {
-        _isLoading = false;
-        _isInitialLoading = false;
-      });
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
-  void _showErrorSnackBar(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
-    );
-  }
+  void _showCreateDialog() {
+    final titleController = TextEditingController();
+    final bodyController = TextEditingController();
 
-  void _showSuccessSnackBar(String message, {VoidCallback? onUndo}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        action: onUndo != null
-            ? SnackBarAction(label: 'Отмена', onPressed: onUndo)
-            : null,
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Создать новую заметку'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Заголовок',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 1,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: bodyController,
+                decoration: const InputDecoration(
+                  labelText: 'Текст заметки',
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+                maxLines: 4,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final title = titleController.text.trim();
+              final body = bodyController.text.trim();
+
+              if (title.isEmpty || body.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Заполните все поля')),
+                );
+                return;
+              }
+
+              Navigator.pop(context);
+
+              try {
+                final newNote = await repo.create(title, body);
+                setState(() {
+                  _items.insert(0, newNote);
+                });
+
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Заметка успешно создана!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Ошибка создания: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Создать'),
+          ),
+        ],
       ),
     );
   }
 
-  Future<void> _handleDeleteNote(int index) async {
-    final noteToDelete = _notes[index];
+  void _showEditDialog(Note note) {
+    final titleController = TextEditingController(text: note.title);
+    final bodyController = TextEditingController(text: note.body);
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Редактировать заметку'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Заголовок',
+                  border: OutlineInputBorder(),
+                ),
+                maxLines: 1,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: bodyController,
+                decoration: const InputDecoration(
+                  labelText: 'Текст заметки',
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+                maxLines: 4,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final title = titleController.text.trim();
+              final body = bodyController.text.trim();
+
+              if (title.isEmpty || body.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Заполните все поля')),
+                );
+                return;
+              }
+
+              Navigator.pop(context);
+
+              try {
+                final updatedNote = await repo.update(note.id, title, body);
+                setState(() {
+                  final index = _items.indexWhere((item) => item.id == note.id);
+                  if (index != -1) {
+                    _items[index] = updatedNote;
+                  }
+                });
+
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Заметка успешно обновлена!'),
+                      backgroundColor: Colors.green,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Ошибка обновления: $e'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Сохранить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _deleteNote(Note note, int index) async {
+    final originalIndex = index;
+    final originalNote = note;
+
+    // Локальное удаление с возможностью отмены
     setState(() {
-      _notes.removeAt(index);
+      _items.removeAt(index);
     });
 
-    // Snackbar с отменой
-    _showSuccessSnackBar(
-      'Запись удалена',
-      onUndo: () {
-        setState(() {
-          _notes.insert(index, noteToDelete);
-        });
-      },
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Заметка удалена'),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(
+          label: 'Отменить',
+          onPressed: () {
+            // Восстановление удаленного элемента
+            setState(() {
+              _items.insert(originalIndex, originalNote);
+            });
+          },
+        ),
+      ),
     );
 
     try {
-      await _repository.delete(noteToDelete.id);
+      // Фактическое удаление на сервере
+      await repo.delete(note.id);
     } catch (e) {
-      setState(() {
-        _notes.insert(index, noteToDelete);
-      });
-      _showErrorSnackBar('Не удалось удалить запись: $e');
+      // Если удаление на сервере не удалось, показываем ошибку
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Ошибка удаления на сервере: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+
+        // Восстанавливаем элемент в случае ошибки
+        setState(() {
+          _items.insert(originalIndex, originalNote);
+        });
+      }
     }
   }
 
-  Future<void> _handleCreateNote(Note newNote) async {
-    try {
-      final createdNote = await _repository.create(newNote);
-      setState(() {
-        _notes.insert(0, createdNote);
-      });
-      _showSuccessSnackBar('Запись создана');
-    } catch (e) {
-      _showErrorSnackBar('Не удалось создать запись: $e');
-    }
+  void _confirmDelete(Note note, int index) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Удалить заметку?'),
+        content: Text(
+          'Вы уверены, что хотите удалить заметку "${note.title}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _deleteNote(note, index);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoteCard(Note note, int index) {
+    return Card(
+      elevation: 2,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(16),
+        title: Text(
+          note.title,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 8),
+            Text(
+              note.body,
+              style: const TextStyle(fontSize: 14),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'ID: ${note.id}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => NoteDetailsPage(id: note.id, repo: repo),
+          ),
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            if (value == 'edit') {
+              _showEditDialog(note);
+            } else if (value == 'delete') {
+              _confirmDelete(note, index);
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'edit',
+              child: Row(
+                children: [
+                  Icon(Icons.edit, size: 20),
+                  SizedBox(width: 8),
+                  Text('Редактировать'),
+                ],
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'delete',
+              child: Row(
+                children: [
+                  Icon(Icons.delete, size: 20, color: Colors.red),
+                  SizedBox(width: 8),
+                  Text('Удалить', style: TextStyle(color: Colors.red)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingIndicator() {
+    return const Padding(
+      padding: EdgeInsets.all(16),
+      child: Center(child: CircularProgressIndicator()),
+    );
+  }
+
+  Widget _buildErrorWidget() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.error_outline, size: 64, color: Colors.red),
+          const SizedBox(height: 16),
+          const Text(
+            'Ошибка загрузки',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Text(
+              _errorMessage,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _loadInitialData,
+            child: const Text('Попробовать снова'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.note_add, size: 64, color: Colors.grey),
+          const SizedBox(height: 16),
+          const Text(
+            'Нет заметок',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Создайте первую заметку',
+            style: TextStyle(color: Colors.grey),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _showCreateDialog,
+            child: const Text('Создать заметку'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -135,98 +477,42 @@ class _NotesPageState extends State<NotesPage> {
       appBar: AppBar(
         title: const Text('API Notes Feed'),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _refresh,
+            tooltip: 'Обновить',
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () async {
-          final result = await Navigator.push<Note>(
-            context,
-            MaterialPageRoute(builder: (context) => const NoteEditPage()),
-          );
-          if (result != null) {
-            _handleCreateNote(result);
-          }
-        },
+        onPressed: _showCreateDialog,
         child: const Icon(Icons.add),
       ),
-      body: _isInitialLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _errorMessage != null && _notes.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('Ошибка: $_errorMessage'),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () => _loadNotes(reset: true),
-                    child: const Text('Повторить'),
-                  ),
-                ],
-              ),
-            )
+      body: _initialLoading
+          ? _buildLoadingIndicator()
+          : _errorMessage.isNotEmpty && _items.isEmpty
+          ? _buildErrorWidget()
           : RefreshIndicator(
-              onRefresh: () => _loadNotes(reset: true),
-              child: ListView.builder(
-                itemCount: _notes.length + (_canLoadMore ? 1 : 0),
-                itemBuilder: (context, index) {
-                  if (index == _notes.length) {
-                    // Достигли конца списка, показываем индикатор загрузки
-                    if (_canLoadMore) {
-                      _loadNotes(); // Загружаем следующую страницу
-                      return const Padding(
-                        padding: EdgeInsets.all(16.0),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    } else {
-                      return const SizedBox.shrink();
-                    }
-                  }
-
-                  final note = _notes[index];
-                  return Dismissible(
-                    key: ValueKey(note.id),
-                    direction: DismissDirection.endToStart,
-                    background: Container(
-                      color: Colors.red,
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 20),
-                      child: const Icon(Icons.delete, color: Colors.white),
+              onRefresh: _refresh,
+              child: _items.isEmpty
+                  ? _buildEmptyState()
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _items.length + (_canLoadMore ? 1 : 0),
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        if (index == _items.length) {
+                          // Индикатор загрузки для подгрузки
+                          if (_canLoadMore) {
+                            _loadMore();
+                            return _buildLoadingIndicator();
+                          }
+                          return const SizedBox.shrink();
+                        }
+                        return _buildNoteCard(_items[index], index);
+                      },
                     ),
-                    onDismissed: (direction) => _handleDeleteNote(index),
-                    confirmDismiss: (direction) async {
-                      return true;
-                    },
-                    child: Card(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      child: ListTile(
-                        title: Text(
-                          note.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          note.body,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  NoteDetailsPage(id: note.id),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  );
-                },
-              ),
             ),
     );
   }

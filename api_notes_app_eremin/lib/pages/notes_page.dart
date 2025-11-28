@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../data/notes_repository.dart';
 import '../data/api_client.dart';
+import '../data/notes_repository.dart';
 import '../models/note.dart';
 import 'note_details_page.dart';
 
@@ -12,23 +13,37 @@ class NotesPage extends StatefulWidget {
 }
 
 class _NotesPageState extends State<NotesPage> {
-  late final NotesRepository repo;
+  late final NotesRepository _repo;
   final List<Note> _items = [];
+  final TextEditingController _searchController = TextEditingController();
+
   int _page = 1;
   bool _canLoadMore = true;
   bool _loading = false;
   bool _initialLoading = true;
   String _errorMessage = '';
+  String _searchQuery = '';
+  Timer? _searchDebounce;
 
   @override
   void initState() {
     super.initState();
-    // Инициализация репозитория с вашим URL от mockAPI
+    _initializeRepository();
+    _loadInitialData();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _initializeRepository() {
     final client = ApiClient(
       baseUrl: 'https://67890abcdef.mockapi.io/api/v1', // ЗАМЕНИТЕ НА ВАШ URL
     );
-    repo = NotesRepository(client);
-    _loadInitialData();
+    _repo = NotesRepository(client);
   }
 
   Future<void> _loadInitialData() async {
@@ -50,6 +65,8 @@ class _NotesPageState extends State<NotesPage> {
   }
 
   Future<void> _refresh() async {
+    if (_loading) return;
+
     setState(() {
       _page = 1;
       _canLoadMore = true;
@@ -65,12 +82,15 @@ class _NotesPageState extends State<NotesPage> {
     setState(() => _loading = true);
 
     try {
-      final batch = await repo.list(page: _page, limit: 10);
+      final batch = await _repo.list(
+        page: _page,
+        limit: 10,
+        search: _searchQuery.isNotEmpty ? _searchQuery : null,
+      );
 
       setState(() {
         _items.addAll(batch);
-        _canLoadMore =
-            batch.length ==
+        _canLoadMore = batch.length ==
             10; // Если пришло меньше 10, значит это последняя страница
         if (_canLoadMore) _page++;
         _errorMessage = '';
@@ -95,6 +115,18 @@ class _NotesPageState extends State<NotesPage> {
     }
   }
 
+  void _onSearchChanged(String query) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (_searchQuery != query) {
+        setState(() {
+          _searchQuery = query;
+        });
+        _refresh();
+      }
+    });
+  }
+
   void _showCreateDialog() {
     final titleController = TextEditingController();
     final bodyController = TextEditingController();
@@ -112,8 +144,10 @@ class _NotesPageState extends State<NotesPage> {
                 decoration: const InputDecoration(
                   labelText: 'Заголовок',
                   border: OutlineInputBorder(),
+                  hintText: 'Введите заголовок заметки',
                 ),
                 maxLines: 1,
+                textCapitalization: TextCapitalization.sentences,
               ),
               const SizedBox(height: 16),
               TextField(
@@ -121,9 +155,11 @@ class _NotesPageState extends State<NotesPage> {
                 decoration: const InputDecoration(
                   labelText: 'Текст заметки',
                   border: OutlineInputBorder(),
+                  hintText: 'Введите текст заметки',
                   alignLabelWithHint: true,
                 ),
                 maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
               ),
             ],
           ),
@@ -138,9 +174,16 @@ class _NotesPageState extends State<NotesPage> {
               final title = titleController.text.trim();
               final body = bodyController.text.trim();
 
-              if (title.isEmpty || body.isEmpty) {
+              if (title.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Заполните все поля')),
+                  const SnackBar(content: Text('Введите заголовок')),
+                );
+                return;
+              }
+
+              if (body.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Введите текст заметки')),
                 );
                 return;
               }
@@ -148,7 +191,7 @@ class _NotesPageState extends State<NotesPage> {
               Navigator.pop(context);
 
               try {
-                final newNote = await repo.create(title, body);
+                final newNote = await _repo.create(title, body);
                 setState(() {
                   _items.insert(0, newNote);
                 });
@@ -232,7 +275,7 @@ class _NotesPageState extends State<NotesPage> {
               Navigator.pop(context);
 
               try {
-                final updatedNote = await repo.update(note.id, title, body);
+                final updatedNote = await _repo.update(note.id, title, body);
                 setState(() {
                   final index = _items.indexWhere((item) => item.id == note.id);
                   if (index != -1) {
@@ -275,14 +318,16 @@ class _NotesPageState extends State<NotesPage> {
       _items.removeAt(index);
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    bool undoPressed = false;
+
+    final snackBar = ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('Заметка удалена'),
         duration: const Duration(seconds: 5),
         action: SnackBarAction(
           label: 'Отменить',
           onPressed: () {
-            // Восстановление удаленного элемента
+            undoPressed = true;
             setState(() {
               _items.insert(originalIndex, originalNote);
             });
@@ -292,22 +337,32 @@ class _NotesPageState extends State<NotesPage> {
     );
 
     try {
-      // Фактическое удаление на сервере
-      await repo.delete(note.id);
-    } catch (e) {
-      // Если удаление на сервере не удалось, показываем ошибку
-      if (mounted) {
+      await _repo.delete(note.id);
+      await snackBar.closed;
+
+      if (!undoPressed && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Ошибка удаления на сервере: $e'),
-            backgroundColor: Colors.red,
+          const SnackBar(
+            content: Text('Заметка удалена'),
+            backgroundColor: Colors.green,
           ),
         );
-
-        // Восстанавливаем элемент в случае ошибки
+      }
+    } catch (e) {
+      // Если удаление на сервере не удалось, показываем ошибку
+      if (!undoPressed) {
         setState(() {
           _items.insert(originalIndex, originalNote);
         });
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Ошибка удаления: $e'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
       }
     }
   }
@@ -317,9 +372,8 @@ class _NotesPageState extends State<NotesPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Удалить заметку?'),
-        content: Text(
-          'Вы уверены, что хотите удалить заметку "${note.title}"?',
-        ),
+        content:
+            Text('Вы уверены, что хотите удалить заметку "${note.title}"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -330,8 +384,10 @@ class _NotesPageState extends State<NotesPage> {
               Navigator.pop(context);
               _deleteNote(note, index);
             },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Удалить'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+            ),
+            child: const Text('Удалить', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
@@ -344,36 +400,42 @@ class _NotesPageState extends State<NotesPage> {
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: ListTile(
         contentPadding: const EdgeInsets.all(16),
+        leading: CircleAvatar(
+          backgroundColor: Colors.blue.shade100,
+          child: Text(
+            note.id.length > 2 ? note.id.substring(0, 2) : note.id,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+          ),
+        ),
         title: Text(
           note.title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Text(
               note.body,
               style: const TextStyle(fontSize: 14),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 8),
-            Text(
-              'ID: ${note.id}',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
           ],
         ),
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => NoteDetailsPage(id: note.id, repo: repo),
+            builder: (_) => NoteDetailsPage(id: note.id, repo: _repo),
           ),
         ),
         trailing: PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert),
           onSelected: (value) {
             if (value == 'edit') {
               _showEditDialog(note);
@@ -411,7 +473,9 @@ class _NotesPageState extends State<NotesPage> {
   Widget _buildLoadingIndicator() {
     return const Padding(
       padding: EdgeInsets.all(16),
-      child: Center(child: CircularProgressIndicator()),
+      child: Center(
+        child: CircularProgressIndicator(),
+      ),
     );
   }
 
@@ -457,9 +521,11 @@ class _NotesPageState extends State<NotesPage> {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Создайте первую заметку',
-            style: TextStyle(color: Colors.grey),
+          Text(
+            _searchQuery.isEmpty
+                ? 'Создайте первую заметку'
+                : 'По запросу "$_searchQuery" ничего не найдено',
+            style: const TextStyle(color: Colors.grey),
           ),
           const SizedBox(height: 16),
           ElevatedButton(
@@ -471,12 +537,37 @@ class _NotesPageState extends State<NotesPage> {
     );
   }
 
+  Widget _buildSearchField() {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: TextField(
+        controller: _searchController,
+        decoration: InputDecoration(
+          hintText: 'Поиск заметок...',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.clear),
+                  onPressed: () {
+                    _searchController.clear();
+                    _onSearchChanged('');
+                  },
+                )
+              : null,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        onChanged: _onSearchChanged,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('API Notes Feed'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -489,31 +580,40 @@ class _NotesPageState extends State<NotesPage> {
         onPressed: _showCreateDialog,
         child: const Icon(Icons.add),
       ),
-      body: _initialLoading
-          ? _buildLoadingIndicator()
-          : _errorMessage.isNotEmpty && _items.isEmpty
-          ? _buildErrorWidget()
-          : RefreshIndicator(
-              onRefresh: _refresh,
-              child: _items.isEmpty
-                  ? _buildEmptyState()
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _items.length + (_canLoadMore ? 1 : 0),
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        if (index == _items.length) {
-                          // Индикатор загрузки для подгрузки
-                          if (_canLoadMore) {
-                            _loadMore();
-                            return _buildLoadingIndicator();
-                          }
-                          return const SizedBox.shrink();
-                        }
-                        return _buildNoteCard(_items[index], index);
-                      },
-                    ),
-            ),
+      body: Column(
+        children: [
+          _buildSearchField(),
+          Expanded(
+            child: _initialLoading
+                ? _buildLoadingIndicator()
+                : _errorMessage.isNotEmpty && _items.isEmpty
+                    ? _buildErrorWidget()
+                    : RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: _items.isEmpty
+                            ? _buildEmptyState()
+                            : ListView.separated(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                                itemCount:
+                                    _items.length + (_canLoadMore ? 1 : 0),
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (context, index) {
+                                  if (index == _items.length) {
+                                    if (_canLoadMore) {
+                                      _loadMore();
+                                      return _buildLoadingIndicator();
+                                    }
+                                    return const SizedBox.shrink();
+                                  }
+                                  return _buildNoteCard(_items[index], index);
+                                },
+                              ),
+                      ),
+          ),
+        ],
+      ),
     );
   }
 }

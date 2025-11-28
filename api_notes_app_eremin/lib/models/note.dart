@@ -1,8 +1,8 @@
 class Note {
-  final String id; // MockAPI использует String для id
+  final String id; // // MockAPI использует String для id
   final String title;
   final String body;
-  final DateTime? createdAt; // Опционально, если присылает API
+  final DateTime? createdAt;
 
   Note({
     required this.id,
@@ -13,7 +13,8 @@ class Note {
 
   factory Note.fromJson(Map<String, dynamic> json) {
     return Note(
-      id: json['id'] ?? '',
+      // Преобразуем int в String, если приходит число
+      id: json['id']?.toString() ?? '',
       title: json['title'] ?? '',
       body: json['body'] ?? '',
       createdAt: json['createdAt'] != null
